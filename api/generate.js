@@ -205,111 +205,110 @@ async function getVerifiedEmail(req, supabaseUrl, supabaseKey) {
 
 
 // ======================================================
-// Rate limiting — max requests per user in a rolling window
+// Limits. Each request first writes a "hit", then checks whether its hit is
+// among the first N in the window, so parallel requests cannot slip through.
 // ======================================================
 
-const RATE_LIMIT_MAX = 5;      // max generations
-const RATE_LIMIT_WINDOW_SEC = 60; // per this many seconds
-
-async function checkRateLimitUnsafe(email, supabaseUrl, supabaseKey) {
-  const windowStart = new Date(Date.now() - RATE_LIMIT_WINDOW_SEC * 1000).toISOString();
-
-  const res = await fetch(
-    `${supabaseUrl}/rest/v1/rate_limits?email=eq.${encodeURIComponent(email)}&created_at=gte.${windowStart}&select=id`,
-    { headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` } }
-  );
-
-  if (!res.ok) return { allowed: true }; // fail open rather than block everyone on an outage
-
-  const rows = await res.json();
-  if (Array.isArray(rows) && rows.length >= RATE_LIMIT_MAX) {
-    return { allowed: false };
-  }
-
-  // Log this attempt
-  await fetch(`${supabaseUrl}/rest/v1/rate_limits`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: supabaseKey,
-      Authorization: `Bearer ${supabaseKey}`,
-      Prefer: "return=minimal"
-    },
-    body: JSON.stringify({ email })
-  });
-
-  return { allowed: true };
-}
-
-
-// ======================================================
-// Plan limits
-// ======================================================
+const PER_MINUTE_FREE = 5;
+const PER_MINUTE_PRO = 10;
+const DAILY_PER_ACCOUNT = 5;    // signed in, no active plan
+const DAILY_PER_NETWORK = 30;   // signed out; many mobile users share one IP
+const FREE_DAILY_TOTAL = Number(process.env.FREE_DAILY_TOTAL) || 500; // all free users together
 
 const PRO_DAYS = 30; // one payment unlocks Pro for this many days
+const PLAN_LIMITS = { monthly: 300, annual: 300 };
 
-const PLAN_LIMITS = {
-  monthly: 300, // ₹199 plan
-  annual: 300
-};
-
-async function checkAndTrackUsageUnsafe(email, supabaseUrl, supabaseKey) {
-  const res = await fetch(
-    `${supabaseUrl}/rest/v1/subscriptions?email=eq.${encodeURIComponent(email)}&status=eq.active&or=${encodeURIComponent("(unlimited.eq.true,created_at.gte." + new Date(Date.now() - PRO_DAYS * 86400000).toISOString() + ")")}&select=id,plan,unlimited,generations_used,period_start&order=unlimited.desc,created_at.desc&limit=1`,
-    { headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` } }
-  );
-  if (!res.ok) return { allowed: true }; // fail open for free/unauthenticated flows
-
-  const rows = await res.json();
-  if (!rows.length) return { allowed: true, notSubscribed: true };
-
-  const row = rows[0];
-  if (row.unlimited) return { allowed: true };
-
-  const limit = PLAN_LIMITS[row.plan] || 300;
-  const periodStart = new Date(row.period_start);
-  const now = new Date();
-  const daysSince = (now - periodStart) / (1000 * 60 * 60 * 24);
-
-  let used = row.generations_used || 0;
-  let newPeriodStart = row.period_start;
-
-  if (daysSince >= 30) {
-    used = 0;
-    newPeriodStart = now.toISOString();
-  }
-
-  if (used >= limit) {
-    return { allowed: false, limit };
-  }
-
-  // Track this usage
-  await fetch(`${supabaseUrl}/rest/v1/subscriptions?id=eq.${row.id}`, {
-    method: "PATCH",
+function db(supabaseUrl, supabaseKey, path, options = {}) {
+  return fetch(`${supabaseUrl}/rest/v1/${path}`, {
+    ...options,
     headers: {
       "Content-Type": "application/json",
       apikey: supabaseKey,
       Authorization: `Bearer ${supabaseKey}`,
-      Prefer: "return=minimal"
-    },
-    body: JSON.stringify({ generations_used: used + 1, period_start: newPeriodStart })
+      ...(options.headers || {})
+    }
   });
-
-  return { allowed: true };
 }
 
+// Backup limiter used only while the database is unreachable (per server instance).
+const memoryHits = new Map();
+function memoryAllow(key, max) {
+  const now = Date.now();
+  const hits = (memoryHits.get(key) || []).filter(t => now - t < 60000);
+  if (hits.length >= max) return false;
+  hits.push(now);
+  memoryHits.set(key, hits);
+  return true;
+}
 
-// ======================================================
-// Vercel Serverless Function
-// ======================================================
+async function takeSlot(key, seconds, max, supabaseUrl, supabaseKey) {
+  try {
+    const insert = await db(supabaseUrl, supabaseKey, "rate_limits?select=id", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ email: key })
+    });
+    if (!insert.ok) throw new Error(`insert ${insert.status}`);
+    const [mine] = await insert.json();
 
-// ======================================================
-// Signed-out (anonymous) abuse guard — keyed by a hashed IP, never the raw IP.
-// Generous daily cap because many people on mobile networks share one IP.
-// ======================================================
+    const since = new Date(Date.now() - seconds * 1000).toISOString();
+    const res = await db(supabaseUrl, supabaseKey,
+      `rate_limits?email=eq.${encodeURIComponent(key)}&created_at=gte.${encodeURIComponent(since)}&select=id&order=created_at.asc,id.asc&limit=${max}`);
+    if (!res.ok) throw new Error(`select ${res.status}`);
+    const first = await res.json();
 
-const ANON_PER_MINUTE = 5;
-const ANON_PER_DAY = 30;
+    if (first.some(row => row.id === mine.id)) return true;
+    // Over the limit: remove our hit so rejected tries don't use up quota.
+    await db(supabaseUrl, supabaseKey, `rate_limits?id=eq.${mine.id}`, { method: "DELETE" });
+    return false;
+  } catch (error) {
+    console.error("Rate limit store unavailable:", error.message);
+    return memoryAllow(key, Math.min(max, PER_MINUTE_FREE));
+  }
+}
+
+async function getPlan(email, supabaseUrl, supabaseKey) {
+  try {
+    const since = new Date(Date.now() - PRO_DAYS * 86400000).toISOString();
+    const res = await db(supabaseUrl, supabaseKey,
+      `subscriptions?email=eq.${encodeURIComponent(email)}&status=eq.active&or=${encodeURIComponent("(unlimited.eq.true,created_at.gte." + since + ")")}&select=id,plan,unlimited,generations_used,period_start&order=unlimited.desc,created_at.desc&limit=1`);
+    if (!res.ok) return null;
+    const rows = await res.json();
+    return rows[0] || null;
+  } catch (error) {
+    console.error("Database unreachable:", error.message);
+    return null;
+  }
+}
+
+// Adds 1 to the monthly count only if nobody else changed it in the meantime.
+async function usePlanCredit(email, row, supabaseUrl, supabaseKey) {
+  const limit = PLAN_LIMITS[row.plan] || 300;
+  try {
+    for (let attempt = 0; attempt < 15 && row; attempt++) {
+      const expired = (Date.now() - new Date(row.period_start)) / 86400000 >= 30;
+      const used = expired ? 0 : row.generations_used || 0;
+      if (used >= limit) return { allowed: false, limit };
+
+      const old = row.generations_used == null ? "is.null" : `eq.${row.generations_used}`;
+      const res = await db(supabaseUrl, supabaseKey, `subscriptions?id=eq.${row.id}&generations_used=${old}&select=id`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          generations_used: used + 1,
+          period_start: expired ? new Date().toISOString() : row.period_start
+        })
+      });
+      if (!res.ok) return { allowed: true };
+      if ((await res.json()).length) return { allowed: true };
+      row = await getPlan(email, supabaseUrl, supabaseKey);
+    }
+    return { allowed: false, busy: true };
+  } catch (error) {
+    console.error("Database unreachable:", error.message);
+    return { allowed: true };
+  }
+}
 
 function clientKey(req) {
   const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
@@ -318,52 +317,35 @@ function clientKey(req) {
   return "ip:" + crypto.createHash("sha256").update(ip + salt).digest("hex").slice(0, 32);
 }
 
-async function countHits(key, seconds, supabaseUrl, supabaseKey) {
-  const since = new Date(Date.now() - seconds * 1000).toISOString();
-  const res = await fetch(
-    `${supabaseUrl}/rest/v1/rate_limits?email=eq.${encodeURIComponent(key)}&created_at=gte.${encodeURIComponent(since)}&select=id`,
-    { headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` } }
-  );
-  if (!res.ok) return null;
-  const rows = await res.json();
-  return Array.isArray(rows) ? rows.length : null;
-}
+// Returns null when allowed, or { status, message } when the request must stop.
+async function enforceLimits(req, email, supabaseUrl, supabaseKey) {
+  const row = email ? await getPlan(email, supabaseUrl, supabaseKey) : null;
+  const who = email || clientKey(req);
+  const tooFast = { status: 429, message: "You're generating too quickly. Please wait a minute and try again." };
 
-async function checkAnonymousLimitsUnsafe(req, supabaseUrl, supabaseKey) {
-  const key = clientKey(req);
-  const perMinute = await countHits(key, 60, supabaseUrl, supabaseKey);
-  if (perMinute === null) return { allowed: true }; // fail open on a database hiccup
-  if (perMinute >= ANON_PER_MINUTE) {
-    return { allowed: false, message: "You're generating too quickly. Please wait a minute and try again." };
+  if (!await takeSlot(who, 60, row ? PER_MINUTE_PRO : PER_MINUTE_FREE, supabaseUrl, supabaseKey)) return tooFast;
+
+  if (row) {
+    if (row.unlimited) return null;
+    const usage = await usePlanCredit(email, row, supabaseUrl, supabaseKey);
+    if (usage.allowed) return null;
+    return usage.busy ? tooFast : { status: 403, message: `You've reached your plan's limit of ${usage.limit} generations this month. Upgrade or wait for your next billing cycle.` };
   }
-  const perDay = await countHits(key, 86400, supabaseUrl, supabaseKey);
-  if (perDay !== null && perDay >= ANON_PER_DAY) {
-    return { allowed: false, message: "Today's free generations on this network are used up. Create a free account or upgrade to Pro to continue." };
+
+  const daily = email ? DAILY_PER_ACCOUNT : DAILY_PER_NETWORK;
+  if (!await takeSlot("day:" + who, 86400, daily, supabaseUrl, supabaseKey)) {
+    return { status: 429, message: "Today's free generations are used up. Upgrade to Pro, or come back tomorrow." };
   }
-  await fetch(`${supabaseUrl}/rest/v1/rate_limits`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}`, Prefer: "return=minimal" },
-    body: JSON.stringify({ email: key })
-  });
-  return { allowed: true };
+  if (!await takeSlot("all:free", 86400, FREE_DAILY_TOTAL, supabaseUrl, supabaseKey)) {
+    return { status: 429, message: "Free generations are very busy today. Please try again tomorrow, or upgrade to Pro." };
+  }
+  return null;
 }
 
 
-// If the database is unreachable (for example a paused project), fetch() throws.
-// Never let that stop a generation: log it and carry on.
-async function failOpen(check) {
-  try {
-    return await check();
-  } catch (error) {
-    console.error("Database unreachable:", error.message);
-    return { allowed: true };
-  }
-}
-
-const checkRateLimit = (...args) => failOpen(() => checkRateLimitUnsafe(...args));
-const checkAndTrackUsage = (...args) => failOpen(() => checkAndTrackUsageUnsafe(...args));
-const checkAnonymousLimits = (...args) => failOpen(() => checkAnonymousLimitsUnsafe(...args));
-
+// ======================================================
+// Vercel Serverless Function
+// ======================================================
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -392,28 +374,10 @@ export default async function handler(req, res) {
 
     const email = await getVerifiedEmail(req, supabaseUrl, supabaseKey);
 
-    if (!email && supabaseUrl && supabaseKey) {
-      const anon = await checkAnonymousLimits(req, supabaseUrl, supabaseKey);
-      if (!anon.allowed) {
-        return res.status(429).json(errorResponse(anon.message));
-      }
-    }
-
-    if (email && supabaseUrl && supabaseKey) {
-      const rateCheck = await checkRateLimit(email, supabaseUrl, supabaseKey);
-      if (!rateCheck.allowed) {
-        return res.status(429).json(errorResponse(
-          `You're generating too quickly. Please wait a minute and try again.`
-        ));
-      }
-    }
-
-    if (email && supabaseUrl && supabaseKey) {
-      const usage = await checkAndTrackUsage(email, supabaseUrl, supabaseKey);
-      if (!usage.allowed) {
-        return res.status(403).json(errorResponse(
-          `You've reached your plan's limit of ${usage.limit} generations this month. Upgrade or wait for your next billing cycle.`
-        ));
+    if (supabaseUrl && supabaseKey) {
+      const blocked = await enforceLimits(req, email, supabaseUrl, supabaseKey);
+      if (blocked) {
+        return res.status(blocked.status).json(errorResponse(blocked.message));
       }
     }
 
