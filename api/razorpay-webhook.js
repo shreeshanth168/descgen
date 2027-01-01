@@ -67,10 +67,25 @@ export default async function handler(req, res) {
     const paymentId = payment.id || "";
     const email = payment.email || event.payload?.payment_link?.entity?.customer?.email || "";
     const amount = payment.amount || 0; // in paise
+    const MIN_AMOUNT = 19900; // ₹199
 
     if (!paymentId || !email) {
       console.error("Webhook missing required fields", { paymentId, email });
       return res.status(400).json({ error: "Missing payment id or email" });
+    }
+
+    if (amount < MIN_AMOUNT || (payment.currency && payment.currency !== "INR")) {
+      console.error("Webhook payment below plan price — ignored", { paymentId, amount, currency: payment.currency });
+      return res.status(200).json({ received: true, skipped: true });
+    }
+
+    // Razorpay can send the same payment more than once (retries, two event types).
+    const existing = await fetch(
+      `${supabaseUrl}/rest/v1/subscriptions?payment_id=eq.${encodeURIComponent(paymentId)}&select=id&limit=1`,
+      { headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` } }
+    );
+    if (existing.ok && (await existing.json()).length) {
+      return res.status(200).json({ received: true, duplicate: true });
     }
 
     let plan = "monthly";
