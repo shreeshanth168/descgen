@@ -213,7 +213,9 @@ const PER_MINUTE_FREE = 5;
 const PER_MINUTE_PRO = 10;
 const DAILY_PER_ACCOUNT = 5;    // signed in, no active plan
 const DAILY_PER_NETWORK = 30;   // signed out; many mobile users share one IP
-const FREE_DAILY_TOTAL = Number(process.env.FREE_DAILY_TOTAL) || 500; // all free users together
+// Separate daily pools, so signed-out traffic can never use up what free accounts get.
+const FREE_ANON_DAILY = Number(process.env.FREE_ANON_DAILY) || 350;       // all signed-out visitors
+const FREE_ACCOUNT_DAILY = Number(process.env.FREE_ACCOUNT_DAILY) || 150; // all free accounts
 
 const PRO_DAYS = 30; // one payment unlocks Pro for this many days
 const PLAN_LIMITS = { monthly: 300, annual: 300 };
@@ -336,10 +338,45 @@ async function enforceLimits(req, email, supabaseUrl, supabaseKey) {
   if (!await takeSlot("day:" + who, 86400, daily, supabaseUrl, supabaseKey)) {
     return { status: 429, message: "Today's free generations are used up. Upgrade to Pro, or come back tomorrow." };
   }
-  if (!await takeSlot("all:free", 86400, FREE_DAILY_TOTAL, supabaseUrl, supabaseKey)) {
+  const pool = email ? ["all:accounts", FREE_ACCOUNT_DAILY] : ["all:anon", FREE_ANON_DAILY];
+  if (!await takeSlot(pool[0], 86400, pool[1], supabaseUrl, supabaseKey)) {
     return { status: 429, message: "Free generations are very busy today. Please try again tomorrow, or upgrade to Pro." };
   }
   return null;
+}
+
+
+// ======================================================
+// Human check for signed-out visitors (Cloudflare Turnstile).
+// Each generation needs a fresh, one-time token that only a real browser
+// passing Cloudflare's check can get, so scripts can't drain the free pool.
+// ======================================================
+
+const TURNSTILE_HOSTS = ["descgenai.online", "www.descgenai.online", "descgen-delta.vercel.app"];
+
+async function isHuman(req, token) {
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  if (!secret) {
+    console.error("TURNSTILE_SECRET_KEY missing: human check skipped");
+    return true;
+  }
+  if (!token || typeof token !== "string" || token.length > 2048) return false;
+
+  try {
+    const form = new URLSearchParams({ secret, response: token });
+    const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+    if (ip) form.set("remoteip", ip);
+    const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form
+    });
+    const data = await r.json();
+    return !!data.success && TURNSTILE_HOSTS.includes(data.hostname);
+  } catch (error) {
+    console.error("Turnstile unreachable, allowing request:", error.message);
+    return true; // a Cloudflare outage shouldn't take the free tool down
+  }
 }
 
 
@@ -373,6 +410,10 @@ export default async function handler(req, res) {
     }
 
     const email = await getVerifiedEmail(req, supabaseUrl, supabaseKey);
+
+    if (!email && !await isHuman(req, body.humanToken)) {
+      return res.status(403).json(errorResponse("Please complete the quick human check below the button, then try again."));
+    }
 
     if (supabaseUrl && supabaseKey) {
       const blocked = await enforceLimits(req, email, supabaseUrl, supabaseKey);
