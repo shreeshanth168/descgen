@@ -323,9 +323,42 @@ select.field-input{cursor:pointer;}
   <div class="glass" style="padding:28px;margin-top:24px;">
     <h2 style="font-size:19px;margin-bottom:4px;">💬 Have feedback or an issue?</h2>
     <p style="color:var(--muted);font-size:14px;margin-bottom:14px;">Let us know — we read every submission.</p>
-    <div style="max-width:480px;margin:0 auto;border-radius:14px;overflow:hidden;">
-      <iframe src="https://docs.google.com/forms/d/e/1FAIpQLScFTPkolzJxEwQCmLnhz0HxK_UrF7kGUp5-hr4BNtGlU3iHpA/viewform?embedded=true" width="100%" height="420" frameborder="0" style="display:block;">Loading…</iframe>
-    </div>
+    <form id="feedbackForm" style="max-width:480px;margin:0 auto;">
+      <input type="checkbox" name="botcheck" tabindex="-1" autocomplete="off" style="display:none;">
+      <input type="text" name="name" placeholder="Your name" aria-label="Your name" maxlength="80" style="width:100%;box-sizing:border-box;padding:12px 14px;margin-bottom:10px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#fff;font:inherit;font-size:16px;">
+      <input type="email" name="email" placeholder="Your email" aria-label="Your email" required maxlength="120" style="width:100%;box-sizing:border-box;padding:12px 14px;margin-bottom:10px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#fff;font:inherit;font-size:16px;">
+      <textarea name="message" placeholder="Your feedback or issue" aria-label="Your feedback or issue" required maxlength="2000" rows="4" style="width:100%;box-sizing:border-box;padding:12px 14px;margin-bottom:10px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#fff;font:inherit;font-size:16px;resize:vertical;"></textarea>
+      <button type="submit" id="feedbackBtn" style="width:100%;padding:13px;border:0;border-radius:12px;background:linear-gradient(135deg,#8B5CF6,#2563EB);color:#fff;font:inherit;font-weight:700;cursor:pointer;">Send feedback</button>
+      <p id="feedbackStatus" role="status" style="font-size:14px;margin-top:10px;text-align:center;color:var(--muted);"></p>
+    </form>
+    <script>
+      document.getElementById("feedbackForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        const button = document.getElementById("feedbackBtn");
+        const status = document.getElementById("feedbackStatus");
+        const data = Object.fromEntries(new FormData(form));
+        data.access_key = "160ba0aa-9eed-4880-8382-83b78f46367e";
+        data.subject = "DescGen AI feedback";
+        button.disabled = true;
+        status.textContent = "Sending...";
+        try {
+          const res = await fetch("https://api.web3forms.com/submit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(data)
+          });
+          const json = await res.json();
+          if (!json.success) throw new Error();
+          form.reset();
+          status.textContent = "Thank you! Your message has been sent.";
+        } catch (error) {
+          status.textContent = "Couldn't send. Please email sreeshanthgundamani@gmail.com.";
+        } finally {
+          button.disabled = false;
+        }
+      });
+    </script>
   </div>
 
   <div class="glass" style="padding:40px;margin-top:35px;">
@@ -929,9 +962,11 @@ document.getElementById("bulkBtn").addEventListener("click", async () => {
     }
 
     try {
+      const { data: sessionData } = await supabaseClient.auth.getSession();
+      const accessToken = sessionData.session ? sessionData.session.access_token : null;
       const res = await fetch("/api/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(accessToken ? { "Authorization": `Bearer ${accessToken}` } : {}) },
         body: JSON.stringify({
           name: row.name,
           features: row.features,
@@ -940,6 +975,13 @@ document.getElementById("bulkBtn").addEventListener("click", async () => {
         })
       });
       const json = await res.json();
+
+      if (res.status === 429 && /too quickly/.test(json.error || "") && (row.retries = (row.retries || 0) + 1) <= 3) {
+        statusEl.textContent = "Pausing for a minute to stay within the speed limit...";
+        await new Promise(r => setTimeout(r, 61000));
+        i--;
+        continue;
+      }
 
       if (json.success) {
         results.push({ name: row.name, platform: row.platform || "", ...json.data });
