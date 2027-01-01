@@ -512,28 +512,20 @@ authSubmit.addEventListener("click", async () => {
   authSubmit.textContent = authMode === "signin" ? "Signing in..." : "Signing up...";
 
   try {
-    const verifyRes = await fetch("/api/verify-turnstile", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: turnstileToken })
-    });
-    const verifyData = await verifyRes.json();
-
-    if (!verifyData.success) {
-      authError.textContent = "Verification failed. Please try again.";
-      resetTurnstile();
-      return;
-    }
-
+    // Supabase verifies this token on its own server, so bots can't skip the check.
+    const captchaToken = turnstileToken;
     let result;
     if (authMode === "signin") {
-      result = await supabaseClient.auth.signInWithPassword({ email, password });
+      result = await supabaseClient.auth.signInWithPassword({ email, password, options: { captchaToken } });
     } else {
-      result = await supabaseClient.auth.signUp({ email, password });
+      result = await supabaseClient.auth.signUp({ email, password, options: { captchaToken } });
     }
 
     if (result.error) {
-      authError.textContent = result.error.message;
+      authError.textContent = /captcha/i.test(result.error.message)
+        ? "Verification expired. Please tick the box again."
+        : result.error.message;
+      resetTurnstile();
       authSubmit.disabled = false;
       authSubmit.textContent = authMode === "signin" ? "Sign In" : "Sign Up";
       return;
@@ -589,8 +581,8 @@ async function refreshAuthState() {
     try {
       const res = await fetch("/api/check-subscription", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: currentUser.email })
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${data.session.access_token}` },
+        body: "{}"
       });
       const subData = await res.json();
       currentPlan = subData.subscribed ? "pro" : "free";
