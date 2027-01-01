@@ -2,6 +2,8 @@
 // DescGen AI - Production API (JSON-structured output)
 // ======================================================
 
+import crypto from "crypto";
+
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 // ======================================================
@@ -14,6 +16,7 @@ const PLATFORM_GUIDANCE = {
   etsy: "Write this as an Etsy listing: warm, personal, story-driven, emphasizing handmade or small-batch quality and an emotional connection with the buyer.",
   flipkart: "Write this as a Flipkart listing: simple, direct Indian-audience language, clear benefits and features, and a buying motivation line. Keep sentences short.",
   meesho: "Write this as a Meesho listing: short, catchy, price-and-value focused, simple language for a broad Indian audience, conversion-focused.",
+  woocommerce: "Write this as a WooCommerce product page: a clear headline, a benefit-led short description, a longer description with feature highlights, and a call to action. Clean, store-friendly copy for a self-hosted shop.",
   "": "Write this as a general, premium product description suitable for any online store."
 };
 
@@ -243,6 +246,8 @@ async function checkRateLimit(email, supabaseUrl, supabaseKey) {
 // Plan limits
 // ======================================================
 
+const PRO_DAYS = 30; // one payment unlocks Pro for this many days
+
 const PLAN_LIMITS = {
   monthly: 300, // ₹199 plan
   annual: 300
@@ -250,7 +255,7 @@ const PLAN_LIMITS = {
 
 async function checkAndTrackUsage(email, supabaseUrl, supabaseKey) {
   const res = await fetch(
-    `${supabaseUrl}/rest/v1/subscriptions?email=eq.${encodeURIComponent(email)}&status=eq.active&select=id,plan,unlimited,generations_used,period_start&limit=1`,
+    `${supabaseUrl}/rest/v1/subscriptions?email=eq.${encodeURIComponent(email)}&status=eq.active&or=${encodeURIComponent("(unlimited.eq.true,created_at.gte." + new Date(Date.now() - PRO_DAYS * 86400000).toISOString() + ")")}&select=id,plan,unlimited,generations_used,period_start&order=unlimited.desc,created_at.desc&limit=1`,
     { headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` } }
   );
   if (!res.ok) return { allowed: true }; // fail open for free/unauthenticated flows
@@ -298,6 +303,52 @@ async function checkAndTrackUsage(email, supabaseUrl, supabaseKey) {
 // Vercel Serverless Function
 // ======================================================
 
+// ======================================================
+// Signed-out (anonymous) abuse guard — keyed by a hashed IP, never the raw IP.
+// Generous daily cap because many people on mobile networks share one IP.
+// ======================================================
+
+const ANON_PER_MINUTE = 5;
+const ANON_PER_DAY = 30;
+
+function clientKey(req) {
+  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const ip = fwd || req.headers["x-real-ip"] || (req.socket && req.socket.remoteAddress) || "unknown";
+  const salt = process.env.IP_HASH_SALT || "descgen";
+  return "ip:" + crypto.createHash("sha256").update(ip + salt).digest("hex").slice(0, 32);
+}
+
+async function countHits(key, seconds, supabaseUrl, supabaseKey) {
+  const since = new Date(Date.now() - seconds * 1000).toISOString();
+  const res = await fetch(
+    `${supabaseUrl}/rest/v1/rate_limits?email=eq.${encodeURIComponent(key)}&created_at=gte.${encodeURIComponent(since)}&select=id`,
+    { headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` } }
+  );
+  if (!res.ok) return null;
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows.length : null;
+}
+
+async function checkAnonymousLimits(req, supabaseUrl, supabaseKey) {
+  const key = clientKey(req);
+  const perMinute = await countHits(key, 60, supabaseUrl, supabaseKey);
+  if (perMinute === null) return { allowed: true }; // fail open on a database hiccup
+  if (perMinute >= ANON_PER_MINUTE) {
+    return { allowed: false, message: "You're generating too quickly. Please wait a minute and try again." };
+  }
+  const perDay = await countHits(key, 86400, supabaseUrl, supabaseKey);
+  if (perDay !== null && perDay >= ANON_PER_DAY) {
+    return { allowed: false, message: "Today's free generations on this network are used up. Create a free account or upgrade to Pro to continue." };
+  }
+  await fetch(`${supabaseUrl}/rest/v1/rate_limits`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}`, Prefer: "return=minimal" },
+    body: JSON.stringify({ email: key })
+  });
+  return { allowed: true };
+}
+
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json(errorResponse("Method not allowed"));
@@ -324,6 +375,13 @@ export default async function handler(req, res) {
     }
 
     const email = await getVerifiedEmail(req, supabaseUrl, supabaseKey);
+
+    if (!email && supabaseUrl && supabaseKey) {
+      const anon = await checkAnonymousLimits(req, supabaseUrl, supabaseKey);
+      if (!anon.allowed) {
+        return res.status(429).json(errorResponse(anon.message));
+      }
+    }
 
     if (email && supabaseUrl && supabaseKey) {
       const rateCheck = await checkRateLimit(email, supabaseUrl, supabaseKey);
