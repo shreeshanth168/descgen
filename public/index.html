@@ -150,6 +150,29 @@ select.field-input{cursor:pointer;}
 .tabbtn:nth-child(3){animation-delay:.15s;}
 .copyBtn{transition:transform .15s ease;}
 .copyBtn:active{transform:scale(.92);}
+/* ---- contrast, mobile and new-section styles ---- */
+.logo{background:linear-gradient(90deg,#ffffff,#d8ccff 50%,#a5d0ff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:heroFadeUp .8s cubic-bezier(.22,1,.36,1) both;}
+.hero-sub{color:#c3cce6;}
+.pricingTerms{margin-top:22px;padding-top:16px;border-top:1px solid rgba(255,255,255,.12);color:var(--muted);font-size:13px;line-height:1.6;}
+.pricingTerms a{color:#A78BFA;}
+.sampleGrid{display:grid;grid-template-columns:1fr 1fr;gap:18px;}
+.sampleBox{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:20px;font-size:15px;line-height:1.65;color:#d9e2ff;}
+.sampleBox.after{border-color:rgba(139,92,246,.55);background:rgba(139,92,246,.1);}
+.sampleLabel{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a5b4fc;margin-bottom:8px;}
+.sampleLabel.before{color:#fca5a5;}
+@media(max-width:768px){
+  header{padding:96px 0 28px;}
+  .profileBar{position:absolute;top:14px;right:14px;}
+  .blob{opacity:.16;filter:blur(80px);}
+  .blob.one{width:190px;height:190px;top:-70px;left:-60px;}
+  .blob.two{width:170px;height:170px;}
+  .blob.three{display:none;}
+  body::before{animation:none;}
+  .glass{backdrop-filter:blur(14px);}
+  .hero-title{font-size:30px;}
+  .badge{padding:9px 14px;font-size:13px;}
+  .sampleGrid{grid-template-columns:1fr;}
+}
 </style>
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3102274013269846" crossorigin="anonymous"></script>
 </head>
@@ -221,6 +244,7 @@ select.field-input{cursor:pointer;}
       <option value="etsy">Etsy</option>
       <option value="flipkart">Flipkart</option>
       <option value="meesho">Meesho</option>
+      <option value="woocommerce">WooCommerce</option>
     </select>
 
     <label class="field-label">Writing Tone</label>
@@ -258,6 +282,15 @@ select.field-input{cursor:pointer;}
 
   <div id="resultsWrap"></div>
 
+  <div class="glass" style="padding:32px;margin-top:35px;">
+    <h2 style="font-size:22px;margin-bottom:6px;text-align:center;">See the difference</h2>
+    <p style="color:var(--muted);font-size:13px;text-align:center;margin-bottom:20px;">Sample output for an Etsy listing, written by DescGen AI from a product name and three features.</p>
+    <div class="sampleGrid">
+      <div class="sampleBox"><div class="sampleLabel before">Typical seller listing</div>Wooden cutting board. Good quality. Size 18x12. Buy now.</div>
+      <div class="sampleBox after"><div class="sampleLabel">DescGen AI · Etsy style</div><strong>Handmade Oak Cutting Board — Food-Safe, 18×12 in</strong><br>Made from solid oak and finished with food-safe oil, this board is built to last and beautiful enough to serve on. Handmade in small batches, so no two are exactly alike.</div>
+    </div>
+  </div>
+
   <div class="glass" id="pricingSection" style="padding:36px;margin-top:35px;">
     <div style="text-align:center;margin-bottom:24px;">
       <div class="badge" style="background:rgba(139,92,246,.18);border-color:rgba(139,92,246,.4);display:inline-block;margin-bottom:10px;">🎉 Early Adopter Pricing</div>
@@ -267,9 +300,9 @@ select.field-input{cursor:pointer;}
 
     <div style="display:flex;gap:30px;flex-wrap:wrap;align-items:center;justify-content:center;">
       <ul style="list-style:none;padding:0;margin:0;color:var(--muted);font-size:14px;line-height:2.2;">
-        <li>✅ 300 generations/month (~10/day)</li>
+        <li>✅ 300 generations/month (~10/day), resets every 30 days</li>
         <li>✅ Bulk CSV Import</li>
-        <li>✅ All 5 marketplace templates</li>
+        <li>✅ All 6 platform templates</li>
         <li>✅ Priority support</li>
       </ul>
 
@@ -278,8 +311,12 @@ select.field-input{cursor:pointer;}
           <div id="priceMonthly" style="font-size:32px;font-weight:800;">—</div>
           <div style="color:var(--muted);font-size:12px;margin-bottom:12px;">per month</div>
           <button class="gen-btn subscribeBtn" data-plan="monthly" style="padding:14px 28px;font-size:15px;width:auto;">Subscribe Now</button>
+          <div id="payNote" style="color:var(--muted);font-size:12px;margin-top:10px;max-width:230px;"></div>
         </div>
       </div>
+    </div>
+    <div class="pricingTerms">
+      <strong>Billing &amp; refunds.</strong> ₹199 is a one-time payment that unlocks Pro for 30 days. It does not auto-renew, so there is nothing to cancel — pay again when you want another month. Pay with the same email you sign in with; Pro switches on within a minute. If Pro doesn’t work for you, contact us within 7 days of payment and we’ll review a refund. See our <a href="/terms.html">Terms</a>.
     </div>
   </div>
 
@@ -302,7 +339,7 @@ select.field-input{cursor:pointer;}
     <h2 style="font-size:26px;margin-bottom:16px;">Frequently Asked Questions</h2>
     <div style="margin-bottom:20px;">
       <h3 style="font-size:17px;margin-bottom:6px;color:#A78BFA;">Is DescGen AI really free?</h3>
-      <p style="color:var(--muted);">Yes. The free tier includes three generations per day at no cost, with no account required.</p>
+      <p style="color:var(--muted);">Yes. The free tier includes three generations per day at no cost, with no account needed. You only create an account if you want Pro.</p>
     </div>
     <div style="margin-bottom:20px;">
       <h3 style="font-size:17px;margin-bottom:6px;color:#A78BFA;">Is the generated content accurate?</h3>
@@ -310,7 +347,7 @@ select.field-input{cursor:pointer;}
     </div>
     <div style="margin-bottom:20px;">
       <h3 style="font-size:17px;margin-bottom:6px;color:#A78BFA;">Which marketplaces are supported?</h3>
-      <p style="color:var(--muted);">DescGen AI currently offers tailored templates for Amazon, Shopify, Etsy, Flipkart, and Meesho, along with a general option for any other platform such as WooCommerce or your own store.</p>
+      <p style="color:var(--muted);">DescGen AI currently offers tailored templates for Amazon, Shopify, Etsy, Flipkart, Meesho and WooCommerce, along with a general option for any other platform or your own store.</p>
     </div>
     <div>
       <h3 style="font-size:17px;margin-bottom:6px;color:#A78BFA;">Can I edit the generated text?</h3>
@@ -323,7 +360,7 @@ select.field-input{cursor:pointer;}
   <div class="container">
     <div class="glass" style="padding:30px;text-align:center;">
       <h2 style="font-size:24px;margin-bottom:10px;">DescGen AI</h2>
-      <p style="color:var(--muted);margin-bottom:25px;line-height:1.8;">Built for modern ecommerce sellers. Amazon • Shopify • Etsy • Flipkart • Meesho • WooCommerce</p>
+      <p style="color:var(--muted);margin-bottom:25px;line-height:1.8;">Built for modern e-commerce sellers. Amazon • Shopify • Etsy • Flipkart • Meesho • WooCommerce</p>
       <div style="display:flex;justify-content:center;gap:18px;flex-wrap:wrap;margin-bottom:20px;">
         <a href="/blog.html" style="color:#A7B6D6;text-decoration:none;font-size:14px;">Blog</a>
         <a href="/about.html" style="color:#A7B6D6;text-decoration:none;font-size:14px;">About</a>
@@ -382,8 +419,10 @@ function resetTurnstile() {
   }
 }
 
-function openAuthModal(action) {
+let authNote = "";
+function openAuthModal(action, note) {
   pendingAction = action || null;
+  authNote = note || "";
   authError.textContent = "";
   authEmail.value = "";
   authPassword.value = "";
@@ -400,12 +439,12 @@ function setAuthMode(mode) {
   authMode = mode;
   if (mode === "signin") {
     authTitle.textContent = "Sign In";
-    authSubtitle.textContent = "Sign in to start generating descriptions.";
+    authSubtitle.textContent = authNote || "Sign in to your DescGen AI account.";
     authSubmit.textContent = "Sign In";
     authSwitch.innerHTML = `Don't have an account? <a id="authToggle">Sign up</a>`;
   } else {
     authTitle.textContent = "Create Account";
-    authSubtitle.textContent = "Sign up to start generating descriptions.";
+    authSubtitle.textContent = authNote || "Create a free account to manage your plan.";
     authSubmit.textContent = "Sign Up";
     authSwitch.innerHTML = `Already have an account? <a id="authToggle">Sign in</a>`;
   }
@@ -505,6 +544,7 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
 let currentUnlimited = false;
 let currentGenerationsUsed = 0;
 let currentLimit = 300;
+let currentExpiresAt = null;
 
 async function refreshAuthState() {
   const { data } = await supabaseClient.auth.getSession();
@@ -522,6 +562,7 @@ async function refreshAuthState() {
       currentUnlimited = !!subData.unlimited;
       currentGenerationsUsed = subData.generationsUsed || 0;
       currentLimit = subData.limit || 300;
+      currentExpiresAt = subData.expiresAt || null;
     } catch {
       currentPlan = "free";
     }
@@ -538,7 +579,8 @@ function updateProfileUI() {
     document.getElementById("avatarCircle").textContent = currentUser.email.charAt(0).toUpperCase();
     planBadge.textContent = currentPlan === "pro" ? "Pro" : "Free";
     planBadge.className = "planBadge " + (currentPlan === "pro" ? "pro" : "free");
-    document.getElementById("menuPlanText").textContent = currentPlan === "pro" ? "Pro" : "Free";
+    const until = (currentPlan === "pro" && currentExpiresAt && !currentUnlimited) ? " · until " + new Date(currentExpiresAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
+    document.getElementById("menuPlanText").textContent = (currentPlan === "pro" ? "Pro" : "Free") + until;
 
     const usageRow = document.getElementById("menuUsageRow");
     const upgradeLink = document.getElementById("menuUpgradeLink");
@@ -558,6 +600,7 @@ function updateProfileUI() {
     signInBtn.style.display = "inline-block";
     profileChip.style.display = "none";
   }
+  if (typeof renderPricing === "function") renderPricing();
 
   const isPro = currentPlan === "pro";
   document.getElementById("bulkLocked").style.display = isPro ? "none" : "block";
@@ -613,7 +656,7 @@ function setUsage(data) {
   document.cookie = `descgen_usage=${encodeURIComponent(JSON.stringify(data))}; max-age=86400; path=/; Secure; SameSite=Strict`;
 }
 function isSubscribed() {
-  return localStorage.getItem("descgen_subscribed") === "true";
+  return !!currentUser && currentPlan === "pro";
 }
 
 function updateCounter() {
@@ -637,59 +680,23 @@ function updateCounter() {
 updateCounter();
 
 // Region-based pricing
-const PRICING = {
-  IN: { symbol: "₹", monthly: 199, annual: 1999, region: "India" },
-  INTL: { symbol: "$", monthly: 9, annual: 99, region: "International" }
-};
-
-function detectRegion() {
-  const saved = localStorage.getItem("descgen_region");
-  if (saved === "IN" || saved === "INTL") return saved;
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    const lang = navigator.language || "";
-    if (tz === "Asia/Kolkata" || tz === "Asia/Calcutta" || lang.toLowerCase().includes("in")) return "IN";
-  } catch {}
-  return "INTL";
-}
+const PRICE_INR = 199;
+const PAYMENT_LINK = "https://rzp.io/rzp/rVqpqgwS";
 
 function renderPricing() {
-  const region = detectRegion();
-  const plan = PRICING[region];
-  document.getElementById("priceMonthly").textContent = `${plan.symbol}${plan.monthly}`;
-  document.getElementById("regionNote").innerHTML =
-    `Pricing shown for ${plan.region}. Not your region? <a href="#" id="switchRegion" style="color:#A78BFA;">Switch to ${region === "IN" ? "International" : "India"} pricing</a>`;
-
-  document.getElementById("switchRegion").onclick = (e) => {
-    e.preventDefault();
-    const next = region === "IN" ? "INTL" : "IN";
-    localStorage.setItem("descgen_region", next);
-    renderPricing();
-  };
+  document.getElementById("priceMonthly").textContent = `₹${PRICE_INR}`;
+  document.getElementById("regionNote").textContent = "Priced in Indian rupees · secure checkout by Razorpay (UPI, cards, net banking)";
+  const note = document.getElementById("payNote");
+  if (note) note.textContent = currentUser ? `Pay with this email: ${currentUser.email}` : "You’ll sign in first so Pro is linked to your email.";
 }
 renderPricing();
 
-const PAYMENT_LINKS = {
-  IN: {
-    monthly: "https://rzp.io/rzp/rVqpqgwS",
-    annual: "" // will add once created
-  },
-  INTL: {
-    monthly: "", // needs a separate international payment link (see note below)
-    annual: ""
-  }
-};
+function startPayment() { window.location.href = PAYMENT_LINK; }
 
-document.querySelectorAll(".subscribeBtn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    const plan = btn.dataset.plan;
-    const region = detectRegion();
-    const link = PAYMENT_LINKS[region][plan];
-    if (!link) {
-      alert("This plan isn't ready yet — check back soon!");
-      return;
-    }
-    window.location.href = link;
+document.querySelectorAll(".subscribeBtn").forEach(b => {
+  b.addEventListener("click", () => {
+    if (currentUser) { startPayment(); return; }
+    openAuthModal(startPayment, "Create your account or sign in first — your Pro plan is linked to your email. Use the same email at checkout.");
   });
 });
 
@@ -771,7 +778,9 @@ async function doGenerate() {
   const subscribed = (currentUser && currentPlan === "pro") || isSubscribed();
   const usage = getUsage();
   if (!subscribed && usage.count >= DAILY_LIMIT) {
-    errorEl.textContent = "You've reached today's free limit. Upgrade for unlimited generations.";
+    errorEl.textContent = `You've used today's ${DAILY_LIMIT} free generations. Upgrade to Pro for 300 a month, or come back tomorrow.`;
+    const ps = document.getElementById("pricingSection");
+    if (ps) ps.scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
 
@@ -802,10 +811,9 @@ async function doGenerate() {
       body: JSON.stringify({ name, features, tone, platform })
     });
 
-    if (!res.ok) throw new Error("Failed to generate descriptions.");
-
-    const json = await res.json();
-    if (!json.success) throw new Error((json.errors && json.errors[0]) || json.error || "Something went wrong.");
+    let json = {};
+    try { json = await res.json(); } catch (e) {}
+    if (!res.ok || !json.success) throw new Error((json.errors && json.errors[0]) || json.error || "Something went wrong. Please try again.");
 
     renderResults(json.data || {});
     if (!subscribed) {
@@ -826,7 +834,7 @@ async function doGenerate() {
 }
 
 btn.addEventListener("click", () => {
-  requireLogin(doGenerate);
+  doGenerate();
 });
 
 // ======================================================
