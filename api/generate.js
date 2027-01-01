@@ -211,7 +211,7 @@ async function getVerifiedEmail(req, supabaseUrl, supabaseKey) {
 const RATE_LIMIT_MAX = 5;      // max generations
 const RATE_LIMIT_WINDOW_SEC = 60; // per this many seconds
 
-async function checkRateLimit(email, supabaseUrl, supabaseKey) {
+async function checkRateLimitUnsafe(email, supabaseUrl, supabaseKey) {
   const windowStart = new Date(Date.now() - RATE_LIMIT_WINDOW_SEC * 1000).toISOString();
 
   const res = await fetch(
@@ -253,7 +253,7 @@ const PLAN_LIMITS = {
   annual: 300
 };
 
-async function checkAndTrackUsage(email, supabaseUrl, supabaseKey) {
+async function checkAndTrackUsageUnsafe(email, supabaseUrl, supabaseKey) {
   const res = await fetch(
     `${supabaseUrl}/rest/v1/subscriptions?email=eq.${encodeURIComponent(email)}&status=eq.active&or=${encodeURIComponent("(unlimited.eq.true,created_at.gte." + new Date(Date.now() - PRO_DAYS * 86400000).toISOString() + ")")}&select=id,plan,unlimited,generations_used,period_start&order=unlimited.desc,created_at.desc&limit=1`,
     { headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` } }
@@ -329,7 +329,7 @@ async function countHits(key, seconds, supabaseUrl, supabaseKey) {
   return Array.isArray(rows) ? rows.length : null;
 }
 
-async function checkAnonymousLimits(req, supabaseUrl, supabaseKey) {
+async function checkAnonymousLimitsUnsafe(req, supabaseUrl, supabaseKey) {
   const key = clientKey(req);
   const perMinute = await countHits(key, 60, supabaseUrl, supabaseKey);
   if (perMinute === null) return { allowed: true }; // fail open on a database hiccup
@@ -347,6 +347,22 @@ async function checkAnonymousLimits(req, supabaseUrl, supabaseKey) {
   });
   return { allowed: true };
 }
+
+
+// If the database is unreachable (for example a paused project), fetch() throws.
+// Never let that stop a generation: log it and carry on.
+async function failOpen(check) {
+  try {
+    return await check();
+  } catch (error) {
+    console.error("Database unreachable:", error.message);
+    return { allowed: true };
+  }
+}
+
+const checkRateLimit = (...args) => failOpen(() => checkRateLimitUnsafe(...args));
+const checkAndTrackUsage = (...args) => failOpen(() => checkAndTrackUsageUnsafe(...args));
+const checkAnonymousLimits = (...args) => failOpen(() => checkAnonymousLimitsUnsafe(...args));
 
 
 export default async function handler(req, res) {
