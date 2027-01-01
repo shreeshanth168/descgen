@@ -36,12 +36,21 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { email } = req.body || {};
-    if (!email || !email.trim()) {
-      return res.status(400).json({ subscribed: false });
+    // Only the signed-in person can look up their own plan. The email comes from
+    // their verified login token, never from the request body.
+    const token = (req.headers.authorization || "").replace(/^Bearer /, "");
+    if (!token) {
+      return res.status(401).json({ subscribed: false });
+    }
+    const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: { apikey: supabaseKey, Authorization: `Bearer ${token}` }
+    });
+    const user = userRes.ok ? await userRes.json() : null;
+    if (!user || !user.email) {
+      return res.status(401).json({ subscribed: false });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = user.email.toLowerCase().trim();
 
     const response = await fetch(
       `${supabaseUrl}/rest/v1/subscriptions?email=eq.${encodeURIComponent(cleanEmail)}&status=eq.active&or=${encodeURIComponent("(unlimited.eq.true,created_at.gte." + new Date(Date.now() - PRO_DAYS * 86400000).toISOString() + ")")}&select=plan,unlimited,generations_used,created_at&order=unlimited.desc,created_at.desc&limit=1`,
