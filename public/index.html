@@ -179,7 +179,7 @@ select.field-input{cursor:pointer;}
 </head>
 <body>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad" async defer></script>
 
 <div class="profileBar" id="profileBar">
   <button class="signInBtn" id="signInBtn" style="display:none;">Sign In</button>
@@ -257,6 +257,7 @@ select.field-input{cursor:pointer;}
     </select>
 
     <button id="generateBtn" class="gen-btn">✨ Generate AI Description</button>
+    <div id="genHuman" style="display:flex;justify-content:center;margin-top:14px;"></div>
     <div id="counter" style="margin-top:18px;text-align:center;color:var(--muted);"></div>
     <div id="error" style="margin-top:10px;color:#ff8080;text-align:center;"></div>
   </div>
@@ -438,6 +439,34 @@ const authPassword = document.getElementById("authPassword");
 
 let authMode = "signin"; // or "signup"
 let turnstileToken = null;
+
+// Invisible human check for signed-out generations. Cloudflare only shows a
+// checkbox when it isn't sure. Each token works once, so it's renewed after use.
+let genWidget = null;
+let genToken = null;
+window.onTurnstileLoad = function() {
+  genWidget = window.turnstile.render("#genHuman", {
+    sitekey: "0x4AAAAAAECp_j8tE-rlIRZO",
+    appearance: "interaction-only",
+    callback: (token) => { genToken = token; },
+    "expired-callback": () => { genToken = null; },
+    "error-callback": () => { genToken = null; }
+  });
+};
+async function getGenToken() {
+  // Usually ready already. If Cloudflare shows a checkbox, wait up to 60s for the tick.
+  for (let i = 0; i < 120 && !genToken; i++) {
+    if (i === 3) errorEl.textContent = "Tick the “Verify you are human” box below to continue.";
+    await new Promise(r => setTimeout(r, 500));
+  }
+  if (genToken) errorEl.textContent = "";
+  const token = genToken;
+  genToken = null;
+  if (genWidget !== null) {
+    try { window.turnstile.reset(genWidget); } catch (e) {}
+  }
+  return token;
+}
 
 window.onTurnstileSuccess = function(token) {
   turnstileToken = token;
@@ -828,6 +857,10 @@ async function doGenerate() {
   try {
     const { data: sessionData } = await supabaseClient.auth.getSession();
     const accessToken = sessionData.session ? sessionData.session.access_token : null;
+    const humanToken = accessToken ? null : await getGenToken();
+    if (!accessToken && !humanToken) {
+      throw new Error("Please complete the quick human check below the button, then try again.");
+    }
 
     const res = await fetch("/api/generate", {
       method: "POST",
@@ -835,7 +868,7 @@ async function doGenerate() {
         "Content-Type": "application/json",
         ...(accessToken ? { "Authorization": `Bearer ${accessToken}` } : {})
       },
-      body: JSON.stringify({ name, features, tone, platform })
+      body: JSON.stringify({ name, features, tone, platform, humanToken })
     });
 
     let json = {};
