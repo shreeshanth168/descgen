@@ -29,70 +29,11 @@ a.btn{display:inline-block;padding:16px 30px;border-radius:14px;background:linea
 </div>
 
 <script>
-const content = document.getElementById("content");
-
-function showError(msg) {
-  content.innerHTML = `
-    <div class="emoji">⚠️</div>
-    <h1>Hmm, That's Not Right</h1>
-    <p>${msg}</p>
-    <a class="btn" href="/index.html">Back to DescGen AI</a>`;
-}
-
-function showEmailForm() {
-  content.innerHTML = `
-    <div class="emoji">🎉</div>
-    <h1>Almost Done!</h1>
-    <p>Enter the email you used during checkout so we can confirm your subscription.</p>
-    <input type="email" id="emailInput" placeholder="you@example.com" />
-    <div class="error" id="verifyError"></div>
-    <button id="verifyBtn">Confirm Subscription</button>
-  `;
-
-  document.getElementById("verifyBtn").addEventListener("click", async () => {
-    const email = document.getElementById("emailInput").value.trim();
-    const errorEl = document.getElementById("verifyError");
-    const btn = document.getElementById("verifyBtn");
-    errorEl.textContent = "";
-
-    if (!email || !email.includes("@")) {
-      errorEl.textContent = "Please enter a valid email.";
-      return;
-    }
-
-    btn.disabled = true;
-    btn.textContent = "Checking...";
-
-    try {
-      const res = await fetch("/api/check-subscription", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email })
-      });
-      const data = await res.json();
-
-      if (data.subscribed) {
-        localStorage.setItem("descgen_subscribed", "true");
-        localStorage.setItem("descgen_email", email.toLowerCase().trim());
-        content.innerHTML = `
-          <div class="emoji">✅</div>
-          <h1>You're All Set!</h1>
-          <p>Your subscription is now active on this browser. Sign in with this same email on DescGen AI to start generating.</p>
-          <a class="btn" href="/index.html">Start Generating →</a>`;
-      } else {
-        errorEl.textContent = "We couldn't find a subscription for that email yet. Payments can take up to a minute to process — please wait a moment and try again.";
-        btn.disabled = false;
-        btn.textContent = "Confirm Subscription";
-      }
-    } catch (err) {
-      errorEl.textContent = "Something went wrong. Please try again.";
-      btn.disabled = false;
-      btn.textContent = "Confirm Subscription";
-    }
-  });
-}
-
-showEmailForm();
+document.getElementById("content").innerHTML = `
+  <div class="emoji">🎉</div>
+  <h1>Payment received!</h1>
+  <p>Sign in on DescGen AI with the <strong>same email</strong> you used at checkout. Pro switches on within a minute. If it doesn't, email sreeshanthgundamani@gmail.com with your payment email.</p>
+  <a class="btn" href="/">Go to DescGen AI →</a>`;
 </script>
 </body>
 </html>
